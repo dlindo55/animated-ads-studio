@@ -2,7 +2,7 @@ import { makeSimplifiZip, zipFiles } from './simplifi-export.mjs';
 import { playbackScript, initializePlayback } from './banner-playback.mjs?v=viewport-playback';
 import { saleBadgeContents } from './sale-badge.mjs';
 
-const sizes = ['728x90', '300x600', '300x250'];
+const sizes = ['728x90', '300x600', '300x250', '1080x1920'];
 const form = document.querySelector('#fields');
 const importer = document.querySelector('#import-form');
 const status = document.querySelector('#status');
@@ -119,11 +119,132 @@ function createPanel(size) {
     }
   });
   document.querySelector('#previews').append(card);
+  if (size === '1080x1920') {
+    document.querySelector('#video-previews').append(card);
+    zipButton.hidden = true;
+    card.querySelector('h3').textContent += ' · 9:16';
+    const canvas = card.querySelector('.canvas');
+    canvas.style.cssText = 'width:360px;height:640px;overflow:hidden';
+    card.querySelector('iframe').style.cssText = 'transform:scale(0.3333333333);transform-origin:top left';
+  }
   editSizeSelect.add(new Option(`${width} × ${height}`, size));
   return panel;
 }
 
 const panels = sizes.map(createPanel);
+let studioFormat = 'html5';
+const mediaStatus = document.querySelector('#media-status');
+const mediaExport = document.querySelector('#export-media');
+const gifSize = document.querySelector('#gif-size');
+const videoAudio = document.querySelector('#video-audio');
+let mediaBusy = false;
+function clearMediaResult() {
+  document.querySelector('#media-download').hidden = true;
+  const video = document.querySelector('#video-result');
+  video.pause();
+  video.hidden = true;
+  document.querySelector('#gif-result').hidden = true;
+}
+function refreshGifSizes() {
+  const selected = gifSize.value;
+  gifSize.replaceChildren(...panels.filter(panel => panel.size !== '1080x1920').map(panel => new Option(panel.size.replace('x', ' × '), panel.size)));
+  if ([...gifSize.options].some(option => option.value === selected)) gifSize.value = selected;
+}
+function renderGifPreview(playback = 'auto') {
+  if (!ready || studioFormat !== 'gif') return;
+  const panel = panels.find(panel => panel.size === gifSize.value);
+  if (!panel) return;
+  const preview = document.querySelector('#gif-previews iframe');
+  preview.width = panel.width;
+  preview.height = panel.height;
+  preview.srcdoc = createAd(panel, values(), playback);
+}
+function setStudioFormat(format) {
+  clearMediaResult();
+  mediaStatus.textContent = '';
+  studioFormat = format;
+  document.querySelectorAll('[data-format]').forEach(button => button.setAttribute('aria-pressed', button.dataset.format === format));
+  document.querySelector('#previews').hidden = format !== 'html5';
+  document.querySelector('#video-previews').hidden = format !== 'video';
+  document.querySelector('#gif-previews').hidden = format !== 'gif';
+  document.querySelector('#media-controls').hidden = format === 'html5';
+  document.querySelector('#download-all').hidden = format !== 'html5';
+  document.querySelector('#new-size').hidden = format !== 'html5';
+  document.querySelector('#gif-size-label').hidden = format !== 'gif';
+  document.querySelector('#audio-label').hidden = format !== 'video';
+  document.querySelector('#media-title').textContent = format === 'video' ? 'Animated video · 9:16' : 'Animated GIF';
+  mediaExport.textContent = format === 'video' ? 'Export MP4' : 'Export GIF';
+  document.querySelector('#media-help').textContent = format === 'video'
+    ? '1080 × 1920 · 9:16 · Audio plays once. Any remaining video time is silent. Rendering runs on this computer.'
+    : 'Silent animated GIF · Loops continuously · Rendering runs on this computer.';
+  refreshGifSizes();
+  renderGifPreview();
+}
+document.querySelectorAll('[data-format]').forEach(button => button.addEventListener('click', () => setStudioFormat(button.dataset.format)));
+gifSize.addEventListener('change', () => renderGifPreview('replay'));
+videoAudio.addEventListener('change', async () => {
+  const file = videoAudio.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const audio = new Audio();
+  audio.onloadedmetadata = () => {
+    if (Number.isFinite(audio.duration)) document.querySelector('#media-duration').value = Math.min(180, Math.round(audio.duration * 10) / 10);
+    URL.revokeObjectURL(url);
+  };
+  audio.onerror = () => URL.revokeObjectURL(url);
+  audio.src = url;
+});
+mediaExport.addEventListener('click', async () => {
+  if (mediaBusy || !ready) return;
+  const format = studioFormat === 'video' ? 'mp4' : 'gif';
+  const duration = Number(document.querySelector('#media-duration').value);
+  if (!Number.isFinite(duration) || duration < 1 || duration > 180) {mediaStatus.textContent = 'Choose a duration from 1 to 180 seconds.'; return;}
+  const audio = videoAudio.files[0];
+  if (format === 'mp4' && !audio) {mediaStatus.textContent = 'Choose an MP3 soundtrack first.'; return;}
+  if (format === 'mp4' && (!audio.name.toLowerCase().endsWith('.mp3') || audio.size > 50_000_000)) {mediaStatus.textContent = 'Choose an MP3 smaller than 50 MB.'; return;}
+  const panel = panels.find(panel => panel.size === (format === 'mp4' ? '1080x1920' : gifSize.value));
+  mediaBusy = true;
+  mediaExport.disabled = true;
+  document.querySelectorAll('[data-format]').forEach(button => button.disabled = true);
+  document.querySelector('#media-download').hidden = true;
+  document.querySelector('#video-result').hidden = true;
+  document.querySelector('#gif-result').hidden = true;
+  mediaStatus.textContent = 'Preparing animation…';
+  try {
+    const response = await fetch('/api/media', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+      format, duration, width:panel.width, height:panel.height, html:createAd(panel, values(), 'final'),
+      audio:format === 'mp4' ? (await readData(audio)).split(',')[1] : undefined,
+    })});
+    const job = await response.json();
+    if (!response.ok) throw new Error(job.error);
+    while (true) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const statusResponse = await fetch(`/api/media/${job.id}`);
+      const result = await statusResponse.json();
+      if (!statusResponse.ok || result.error) throw new Error(result.error || 'Rendering failed.');
+      mediaStatus.textContent = result.status;
+      if (result.download) {
+        const link = document.querySelector('#media-download');
+        link.href = result.download;
+        link.download = `gray-and-sons-${panel.size}.${format}`;
+        link.textContent = `Download ${format.toUpperCase()}`;
+        link.hidden = false;
+        const preview = document.querySelector(format === 'mp4' ? '#video-result' : '#gif-result');
+        preview.src = result.download;
+        if (format === 'mp4') preview.onloadedmetadata = () => {preview.currentTime = Math.min(1.5, preview.duration / 2);};
+        preview.hidden = false;
+        break;
+      }
+    }
+  } catch (error) {mediaStatus.textContent = error.message || 'Could not export media.';}
+  finally {
+    mediaBusy = false;
+    mediaExport.disabled = false;
+    document.querySelectorAll('[data-format]').forEach(button => button.disabled = false);
+  }
+});
+
+
 document.querySelector('#edit-layout').addEventListener('click', () => {
   if (ready) openEditor(editSizeSelect.value);
 });
@@ -133,7 +254,7 @@ downloadAllButton.addEventListener('click', async () => {
   downloadAllButton.textContent = 'Preparing ZIPs…';
   try {
     const settings = values();
-    const exports = panels.map(panel => ({
+    const exports = panels.filter(panel => panel.size !== '1080x1920').map(panel => ({
       filename: simplifiFilename(panel.size),
       html: createAd(panel, settings, 'final'),
     }));
@@ -381,9 +502,8 @@ function createAd(panel, v, playback) {
   const watchTemplate = item(doc, 'watch');
   const badgeTemplate = item(doc, 'badge');
   const sequence = imported.length ? imported : [{sale: 66, reference: 'retail', brand: 'Jacob & Co.'}];
-  const thanksgivingBrandAd = panel.size === '728x90' && panel.layout.display === 'brand'
-    && v['title-1'].toUpperCase() === 'THANKSGIVING' && v['title-2'].toUpperCase() === 'SALE';
-  const bestOffer = thanksgivingBrandAd ? imported.reduce((best, product) =>
+  const brandCarouselAd = panel.size === '728x90' && panel.layout.display === 'brand';
+  const bestOffer = brandCarouselAd ? imported.reduce((best, product) =>
     product.reference === 'retail' && product.sale > (best?.sale ?? 0) ? product : best, null) : null;
   const offerLines = bestOffer ? ['UP TO', `${bestOffer.sale}% OFF`, 'NEW RETAIL'] : null;
   const frames = [...sequence];
@@ -441,7 +561,7 @@ function createAd(panel, v, playback) {
     badgeTemplate.before(watch);
     if (layout.display === 'brand') {
       const shortBanner = heightOf(photo) <= 100;
-      const left = shortBanner && product.sale !== null && !thanksgivingBrandAd ? stickerLeft + stickerWidth + 3 : 5;
+      const left = shortBanner && product.sale !== null && !brandCarouselAd ? stickerLeft + stickerWidth + 3 : 5;
       const available = widthOf(photo) - left - 5;
       const brand = product.brand || product.name || '';
       watch.style.left = `${left}px`;
@@ -451,8 +571,8 @@ function createAd(panel, v, playback) {
       watch.classList.add('product-brand');
       const brandWords = brand.trim().split(/\s+/);
       const brandLines = product.offerLines
-        || (thanksgivingBrandAd && brandWords.length === 2 ? brandWords : [brand]);
-      const maxSize = product.offerLines ? 25 : thanksgivingBrandAd ? 32 : shortBanner ? 19 : 32;
+        || (brandCarouselAd && brandWords.length === 2 ? brandWords : [brand]);
+      const maxSize = product.offerLines ? 25 : brandCarouselAd ? 32 : shortBanner ? 19 : 32;
       const labelSize = Math.min(...brandLines.map(word => fit(word.toUpperCase(), maxSize, available - 4)));
       label.style.fontSize = `${labelSize}px`;
       if (brandLines.length > 1) {
@@ -483,7 +603,7 @@ function createAd(panel, v, playback) {
       watch.classList.add('other-product');
       sticker.classList.add('other-product');
     }
-    if (product.sale !== null && !thanksgivingBrandAd) {
+    if (product.sale !== null && !brandCarouselAd) {
       ad.append(sticker);
       drawSale(doc, sticker, product);
     }
@@ -503,9 +623,9 @@ function createAd(panel, v, playback) {
 
     ad.append(savingsLine);
   }
-  ad.toggleAttribute('data-single-product', sequence.length === 1 && !thanksgivingBrandAd);
+  ad.toggleAttribute('data-single-product', sequence.length === 1 && !brandCarouselAd);
   const destination = ad.getAttribute('href');
-  ad.setAttribute('aria-label', [v['title-1'], v['title-2'], v.slogan, v.category, ...sequence.map(product => [product.name, thanksgivingBrandAd ? '' : discountLabel(product)].filter(Boolean).join(', ')), bestOffer ? `Up to ${bestOffer.sale}% off new retail` : '', 'Gray & Sons', v.phone, v['cta-button']].filter(Boolean).join('. '));
+  ad.setAttribute('aria-label', [v['title-1'], v['title-2'], v.slogan, v.category, ...sequence.map(product => [product.name, brandCarouselAd ? '' : discountLabel(product)].filter(Boolean).join(', ')), bestOffer ? `Up to ${bestOffer.sale}% off new retail` : '', 'Gray & Sons', v.phone, v['cta-button']].filter(Boolean).join('. '));
   doc.querySelector('script').textContent = `
 var clickTag = window.clickTag || ${JSON.stringify(destination).replaceAll('<','\\u003c')};
 const ad = document.querySelector('.ad');
@@ -527,8 +647,13 @@ ${playback === 'still' ? '' : playbackScript + initializePlayback}
 function render(playback = 'still') {
   cancelAnimationFrame(frame);
   if (!ready) return;
+  if (!mediaBusy && !document.querySelector('#media-download').hidden) {
+    clearMediaResult();
+    mediaStatus.textContent = 'Design updated. Export again to download this version.';
+  }
   const v = values();
   for (const panel of panels) renderPanel(panel, v, playback);
+  renderGifPreview(playback);
 }
 
 function renderPanel(panel, v, playback) {
@@ -660,6 +785,7 @@ const campaignStatus = document.querySelector('#campaign-status');
 const saveCampaignButton = campaignForm.querySelector('[type="submit"]');
 const openCampaignButton = document.querySelector('#open-campaign');
 let campaignId;
+let loadedCampaignName;
 
 function snapshotCampaign() {
   return {
@@ -670,6 +796,7 @@ function snapshotCampaign() {
     urls: [...urlFields.querySelectorAll('input')].map(input => input.value),
     drafts: [...editDrafts],
     campaignId,
+    loadedCampaignName,
     campaignName: campaignName.value,
   };
 }
@@ -708,12 +835,19 @@ async function restoreCampaign(state) {
   for (const [size, draft] of state.drafts) editDrafts.set(size, draft);
   campaignId = state.campaignId;
   campaignName.value = state.campaignName || campaignName.defaultValue;
+  loadedCampaignName = state.loadedCampaignName || campaignName.value;
 }
 
 const campaignDatabase = new Promise((resolve, reject) => {
-  const request = indexedDB.open('banner-studio', 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('campaigns', {keyPath: 'id'});
-  request.onsuccess = () => resolve(request.result);
+  const request = indexedDB.open('banner-studio', 2);
+  request.onupgradeneeded = () => {
+    if (!request.result.objectStoreNames.contains('campaigns')) request.result.createObjectStore('campaigns', {keyPath: 'id'});
+    request.result.createObjectStore('campaign-history', {keyPath: 'versionId'});
+  };
+  request.onsuccess = () => {
+    request.result.onversionchange = () => request.result.close();
+    resolve(request.result);
+  };
   request.onerror = () => reject(request.error);
 });
 
@@ -736,18 +870,102 @@ async function loadCampaignList() {
   openCampaignButton.disabled = !campaignList.value;
 }
 
+async function storeCampaignOnDisk(campaign) {
+  const response = await fetch('/api/campaigns', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(campaign)});
+  if (!response.ok) throw new Error('Could not save to disk. Keep this tab open and restart the local launcher.');
+}
+
+async function syncCampaignStorage() {
+  const response = await fetch('/api/campaigns', {cache: 'no-store'});
+  if (!response.ok) throw new Error('Restart the local launcher to enable campaign storage.');
+  const {campaigns: disk} = await response.json();
+  const local = await campaignOperation('readonly', store => store.getAll());
+  const merged = new Map(local.map(campaign => [campaign.id, campaign]));
+  for (const campaign of disk) {
+    if (!merged.has(campaign.id) || campaign.updated > merged.get(campaign.id).updated) merged.set(campaign.id, campaign);
+  }
+  for (const campaign of merged.values()) {
+    if (!disk.some(item => item.id === campaign.id && item.updated >= campaign.updated)) await storeCampaignOnDisk(campaign);
+    await campaignOperation('readwrite', store => store.put(campaign));
+  }
+}
+
 async function saveCampaign() {
   const name = campaignName.value.trim();
   if (!name) throw new Error('Enter a campaign name.');
-  const id = campaignId || crypto.randomUUID();
-  await campaignOperation('readwrite', store => store.put({
-    id, name, updated: Date.now(), state: {...snapshotCampaign(), campaignId: id, campaignName: name},
-  }));
+  const sameName = name === loadedCampaignName;
+  const id = sameName && campaignId ? campaignId : crypto.randomUUID();
+  if (sameName && campaignId) {
+    const previous = await campaignOperation('readonly', store => store.get(campaignId));
+    if (previous) {
+      const db = await campaignDatabase;
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction('campaign-history', 'readwrite');
+        transaction.objectStore('campaign-history').put({...previous, versionId: crypto.randomUUID()});
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error);
+      });
+    }
+  }
+  const campaign = {
+    id, name, updated: Date.now(), state: {...snapshotCampaign(), campaignId: id, campaignName: name, loadedCampaignName: name},
+  };
+  await storeCampaignOnDisk(campaign);
+  await campaignOperation('readwrite', store => store.put(campaign));
   campaignId = id;
+  loadedCampaignName = name;
   localStorage.setItem(lastCampaignKey, id);
   await loadCampaignList();
   campaignStatus.textContent = `Saved “${name}”.`;
 }
+
+document.querySelector('#new-campaign').addEventListener('click', () => {
+  campaignId = undefined;
+  loadedCampaignName = undefined;
+  campaignName.value = '';
+  campaignList.value = '';
+  campaignStatus.textContent = 'Enter a new name and save to create a separate campaign from this setup.';
+  campaignName.focus();
+});
+document.querySelector('#save-campaign-copy').addEventListener('click', () => {
+  campaignId = undefined;
+  loadedCampaignName = undefined;
+  campaignName.value = campaignName.value.trim() + ' copy';
+  campaignForm.requestSubmit();
+});
+
+document.querySelector('#backup-campaigns').addEventListener('click', async () => {
+  try {
+    const campaigns = await campaignOperation('readonly', store => store.getAll());
+    downloadFile(new Blob([JSON.stringify({format: 'banner-studio-campaigns', version: 1, campaigns})],
+      {type: 'application/json'}), 'banner-studio-campaigns.json');
+    campaignStatus.textContent = `Downloaded backup of ${campaigns.length} saved campaigns.`;
+  } catch (error) { campaignStatus.textContent = error.message; }
+});
+const backupInput = document.querySelector('#campaign-backup-file');
+document.querySelector('#restore-campaigns').addEventListener('click', () => backupInput.click());
+backupInput.addEventListener('change', async () => {
+  try {
+    const backup = JSON.parse(await backupInput.files[0].text());
+    if (backup.format !== 'banner-studio-campaigns' || !Array.isArray(backup.campaigns) ||
+        !backup.campaigns.every(item => typeof item.name === 'string' && item.state &&
+          Array.isArray(item.state.products) && Array.isArray(item.state.panels))) {
+      throw new Error('Choose a Banner Studio campaign backup.');
+    }
+    // Imported records always receive new identities, preserving existing campaigns.
+    for (const campaign of backup.campaigns) {
+      const id = crypto.randomUUID();
+      const copy = {...campaign, id, updated: Date.now(),
+        state: {...campaign.state, campaignId: id, loadedCampaignName: campaign.name}};
+      await storeCampaignOnDisk(copy);
+      await campaignOperation('readwrite', store => store.put(copy));
+    }
+    await loadCampaignList();
+    campaignStatus.textContent = `Imported ${backup.campaigns.length} campaigns as separate copies.`;
+  } catch (error) { campaignStatus.textContent = error.message || 'Could not import backup.'; }
+  backupInput.value = '';
+});
 
 campaignList.addEventListener('change', () => {
   openCampaignButton.disabled = !campaignList.value;
@@ -791,7 +1009,7 @@ async function watchForCodeChanges() {
       if (response.ok) {
         const next = (await response.json()).revision;
         if (revision && next !== revision) {
-          if (ready && !generate.disabled && !editDialog.open && !sizeDialog.open) {
+          if (ready && !generate.disabled && !mediaBusy && !editDialog.open && !sizeDialog.open) {
             try {
               sessionStorage.setItem(reloadStateKey, JSON.stringify(snapshotCampaign()));
             } catch {
@@ -829,6 +1047,7 @@ try {
   ]);
   const saved = sessionStorage.getItem(reloadStateKey);
   try {
+    await syncCampaignStorage();
     if (saved) {
       const state = JSON.parse(saved);
       await restoreCampaign(state);
@@ -841,8 +1060,9 @@ try {
     }
     await loadCampaignList();
     saveCampaignButton.disabled = false;
-  } catch {
-    campaignStatus.textContent = 'Could not load campaign storage.';
+  } catch (error) {
+    campaignStatus.textContent = error.message || 'Could not load campaign storage.';
+    saveCampaignButton.disabled = false;
   }
   ready = true;
   downloadAllButton.disabled = false;

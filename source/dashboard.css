@@ -52,3 +52,15 @@ fieldset .pair{margin-top:7px}
 
 .card-head h3{margin:0}
 .card-head .export-zip{display:grid;place-items:center;min-width:36px;min-height:36px;padding:6px}
+
+.studio-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;border-bottom:1px solid #ddd;padding-bottom:14px}
+.studio-tabs button[aria-pressed=false]{background:white;color:#231f20;border-color:#c8bdc0}
+#media-controls{display:grid;gap:12px;margin-bottom:20px}
+#media-controls .row{align-items:end}
+#media-duration{max-width:130px}
+#video-previews,#gif-previews{margin-top:16px}
+#gif-previews{overflow:auto}
+#gif-previews iframe{border:0;display:block}
+#video-result{width:300px;max-width:100%;background:#000}
+#gif-result{max-width:100%}
+[hidden]{display:none!important}

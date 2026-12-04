@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
 .DS_Store
+.local/
 gray-and-sons-*-local-playback.html
 gray-and-sons-*-updated.html

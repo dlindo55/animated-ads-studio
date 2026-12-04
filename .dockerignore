@@ -1,0 +1,8 @@
+.git
+.local
+__pycache__
+**/__pycache__
+*.pyc
+.DS_Store
+*.zip
+gray-and-sons-*.html

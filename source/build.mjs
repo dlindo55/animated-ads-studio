@@ -30,6 +30,17 @@ const sizes = [
     phone: [158, 214, 134, 24] },
 ];
 
+// Portrait social format, composed like the 300×600 with a wider photo area.
+const portrait = {
+  photo: [0, 0, 360, 325], watch: [10, 9, 340, 307], badge: [10, 11, 89, 87.3],
+  headline: [64, 338, 232, 70], divider: [24, 446, 312, 2],
+  savings: [58, 416, 244, 26], category: [44, 458, 272, 38],
+  cta: [26, 508, 308, 36], brand: [89, 555, 182, 44], phone: [70, 604, 220, 29],
+};
+sizes.push({width: 1080, height: 1920,
+  ...Object.fromEntries(Object.entries(portrait).map(([name, coordinates]) =>
+    [name, coordinates.map(value => value * 3)]))});
+
 const parts = ['watch', 'badge', 'headline', 'savings', 'category', 'cta', 'brand', 'phone'];
 const textCopy = {
   headline: 'BLACK<br>FRIDAY',
@@ -55,8 +66,8 @@ await mkdir(output, { recursive: true });
 for (const design of sizes) {
   const { width, height } = design;
   const size = `${width}x${height}`;
-  const panelX = height === 600 ? 0 : design.photo[2];
-  const panelY = height === 600 ? design.photo[3] : 0;
+  const panelX = height > width ? 0 : design.photo[2];
+  const panelY = height > width ? design.photo[3] : 0;
   const colorBox = [panelX, panelY, width - panelX, height - panelY];
   const art = parts.map(name => {
     if (name === 'badge') return `<svg class="piece badge sale" viewBox="0 0 100 100" style="${box(design.badge)}" aria-hidden="true">${saleBadgeContents(66)}</svg>`;

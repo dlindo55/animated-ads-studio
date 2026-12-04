@@ -8,15 +8,26 @@
 <script type="module" src="source/dashboard.js?v=campaigns"></script>
 </head>
 <body>
-<header class="top"><div><span>GRAY &amp; SONS JEWELERS</span><h1>Banner Studio</h1></div><span>HTML5 BANNERS</span></header>
+<header class="top"><div><span>GRAY &amp; SONS JEWELERS</span><h1>Banner Studio</h1></div><span>HTML5 · GIF · VIDEO</span></header>
 <main>
 <aside>
   <form id="campaign-form">
     <h2>Campaigns</h2>
     <label>Campaign name <input id="campaign-name" required maxlength="100" value="Black Friday"></label>
-    <button type="submit" disabled>Save campaign</button>
+    <div class="row">
+      <button type="submit" disabled>Save campaign</button>
+      <button type="button" class="secondary" id="save-campaign-copy">Save as copy</button>
+      <button type="button" class="secondary" id="new-campaign">New campaign</button>
+    </div>
+    <small>A different name creates a separate campaign. Saving the same name updates the open campaign.</small>
     <label>Saved campaigns <select id="campaign-list"><option value="">Choose a campaign</option></select></label>
     <button type="button" class="secondary" id="open-campaign" disabled>Open campaign</button>
+    <div class="row">
+      <button type="button" class="secondary" id="backup-campaigns">Download campaign backup</button>
+      <button type="button" class="secondary" id="restore-campaigns">Import campaign backup</button>
+      <input type="file" id="campaign-backup-file" accept=".json,application/json" hidden>
+    </div>
+    <small>Saved campaigns are kept on this computer and in this browser. Download a backup for a portable copy of products, colors, text and layouts.</small>
     <p id="campaign-status" role="status"></p>
   </form>
   <form id="import-form">
@@ -70,8 +81,30 @@
   </form>
 </aside>
 <div class="preview">
+  <nav class="studio-tabs" aria-label="Studio format">
+    <button type="button" data-format="html5" aria-pressed="true">HTML5 ads</button>
+    <button type="button" data-format="gif" aria-pressed="false">GIF export</button>
+    <button type="button" data-format="video" aria-pressed="false">Animated video</button>
+  </nav>
+  <section id="media-controls" hidden>
+    <h2 id="media-title">Animated video</h2>
+    <p>Use the selected campaign’s products, text, colors and animation.</p>
+    <div class="row">
+      <label id="gif-size-label">GIF size <select id="gif-size"></select></label>
+      <label id="audio-label">MP3 soundtrack <input id="video-audio" type="file" accept=".mp3,audio/mpeg"></label>
+      <label>Duration (seconds) <input id="media-duration" type="number" min="1" max="180" step="0.1" value="15"></label>
+      <button type="button" id="export-media">Export MP4</button>
+    </div>
+    <small id="media-help">1080 × 1920 · 9:16 · Audio plays once. Any remaining video time is silent. Rendering runs on this computer.</small>
+    <p id="media-status" role="status"></p>
+    <a id="media-download" class="download" hidden>Download MP4</a>
+    <video id="video-result" controls hidden></video>
+    <img id="gif-result" alt="Exported animated GIF" hidden>
+  </section>
   <div class="preview-head"><div><h2>Live previews</h2><p>Actual size · Generate ad to play the product sequence</p></div><div class="row"><button type="submit" form="import-form" id="generate">Generate ad</button><button class="secondary" type="button" id="new-size" disabled>Generate new size</button><button class="secondary" type="button" id="replay">Replay all</button><button type="button" id="download-all" disabled>Download All</button></div></div>
   <div id="previews"></div>
+  <div id="video-previews" hidden></div>
+  <div id="gif-previews" hidden><iframe title="GIF animation preview" sandbox="allow-scripts"></iframe></div>
 </div>
 </main>
 <dialog id="size-dialog" aria-labelledby="size-title">
