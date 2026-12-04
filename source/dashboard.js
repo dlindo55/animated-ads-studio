@@ -188,7 +188,7 @@ videoAudio.addEventListener('change', async () => {
   const url = URL.createObjectURL(file);
   const audio = new Audio();
   audio.onloadedmetadata = () => {
-    if (Number.isFinite(audio.duration)) document.querySelector('#media-duration').value = Math.min(180, Math.round(audio.duration * 10) / 10);
+    if (Number.isFinite(audio.duration)) document.querySelector('#media-duration').value = Math.max(1, Math.min(180, Math.round(audio.duration * 10) / 10));
     URL.revokeObjectURL(url);
   };
   audio.onerror = () => URL.revokeObjectURL(url);
